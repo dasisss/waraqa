@@ -20,7 +20,7 @@ from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 
 MAX_MB = 50
-MAX_PDF_PAGES = 25
+MAX_PDF_PAGES = int(os.environ.get("MUSTAKSHAF_MAX_PAGES", "1000"))
 JOB_TTL_SECONDS = 30 * 60
 ALLOWED_SUFFIXES = {".pdf", ".jpg", ".jpeg", ".png"}
 OUTPUT_FILES = {
