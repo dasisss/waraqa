@@ -14,6 +14,7 @@ import threading
 import time
 import traceback
 import uuid
+from contextlib import asynccontextmanager
 from pathlib import Path
 
 from fastapi import FastAPI, File, HTTPException, UploadFile
@@ -34,7 +35,15 @@ OUTPUT_FILES = {
     "searchable_pdf": "searchable.pdf",
 }
 
-app = FastAPI(title="المستكشف", docs_url=None, redoc_url=None)
+@asynccontextmanager
+async def lifespan(_app):
+    purge_expired_jobs()
+    if os.environ.get("MUSTAKSHAF_WARMUP", "1") == "1":
+        threading.Thread(target=warmup, daemon=True).start()
+    yield
+
+
+app = FastAPI(title="المستكشف", docs_url=None, redoc_url=None, lifespan=lifespan)
 JOBS_DIR = Path(tempfile.gettempdir()) / "mustakshaf_jobs"
 JOBS_DIR.mkdir(parents=True, exist_ok=True)
 
@@ -59,13 +68,6 @@ def warmup() -> None:
         path = Path(tmp) / "warmup.png"
         image.save(path)
         convert(path, Path(tmp) / "out", workers=1)
-
-
-@app.on_event("startup")
-def on_startup() -> None:
-    purge_expired_jobs()
-    if os.environ.get("MUSTAKSHAF_WARMUP", "1") == "1":
-        threading.Thread(target=warmup, daemon=True).start()
 
 
 @app.exception_handler(Exception)
