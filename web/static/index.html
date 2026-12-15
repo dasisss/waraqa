@@ -32,7 +32,15 @@
     <div class="card tool-card">
       <div class="model-row">
         <span class="model-label">المحرك</span>
-        <span class="model-chip">ورقة (Waraqa) · يتعرّف على اللغة ويحافظ على التشكيل</span>
+        <div class="engine-switch">
+          <button type="button" class="model-chip engine active" id="engineWaraqa">ورقة — على الخادم · حتى 1000 صفحة</button>
+          <button type="button" class="model-chip engine" id="engineDrive">Google Drive — حتى 1000 صفحة</button>
+        </div>
+      </div>
+
+      <div id="driveWarn" class="warn-box" hidden>
+        لتشغيل محرك Google Drive أضف «معرّف عميل OAuth» من Google Cloud Console — يُحفظ في متصفحك فقط، والملف يُرفع إلى Drive بإذنك ويُحذف منه فور انتهاء الاستخراج.
+        <button type="button" class="link-btn" id="driveWarnBtn">أضف المعرّف</button>
       </div>
 
       <div id="dropzone" class="dropzone" tabindex="0" role="button" aria-label="اختر ملف PDF أو صورة">
@@ -40,7 +48,7 @@
           <svg width="34" height="34" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><path d="M12 18v-6"/><path d="m9 15 3 3 3-3"/></svg>
         </div>
         <p class="dz-title">اختر ملف PDF أو صورة</p>
-        <p class="dz-hint">PDF أو JPG أو PNG، حتى 50 ميغابايت و1000 صفحة. مخصّص للعربية ويحافظ على التشكيل.</p>
+        <p class="dz-hint" id="dzHint">PDF أو JPG أو PNG، حتى 50 ميغابايت و1000 صفحة. مخصّص للعربية ويحافظ على التشكيل.</p>
         <button type="button" class="btn btn-primary" id="pickBtn">استعراض الملفات</button>
         <button type="button" class="btn btn-ghost" id="demoBtn">جرّب المثال</button>
         <input type="file" id="fileInput" accept=".pdf,.jpg,.jpeg,.png" hidden />
@@ -73,6 +81,12 @@
         <summary>كيف أجرّب المثال؟</summary>
         <div class="faq-body">
           <p>اضغط «جرّب المثال» لتستعرض واجهة النتائج بنص جاهز: تنقّل بين الصفحات، اختر كلمة لتكبيرها، وافتح المقارنة للبحث في النص.</p>
+        </div>
+      </details>
+      <details>
+        <summary>ما الفرق بين محركَي «ورقة» و«Google Drive»؟</summary>
+        <div class="faq-body">
+          <p>«ورقة» يستخرج النص محليًا على الخادم بمحرك Waraqa مخصّص للعربية ويحافظ على التشكيل. «Google Drive» يرفع الملف إلى Drive بحسابك ويستخرج النص عبر Google ثم يحذف الملف من Drive فور انتهاء المهمة — ويعمل حتى لو كانت الواجهة مستضافة دون خادم.</p>
         </div>
       </details>
       <details>
@@ -148,9 +162,22 @@
   </div>
 </footer>
 
+<div class="dialog-backdrop" id="gcidDialog" hidden>
+  <div class="dialog" role="dialog" aria-modal="true" aria-labelledby="gcidTitle">
+    <h3 id="gcidTitle">معرّف عميل Google</h3>
+    <p class="dialog-sub">من Google Cloud Console أنشئ «معرّف عميل OAuth» من نوع Web application، وأضف عنوان هذا الموقع ضمن Authorized JavaScript origins، ثم الصق المعرّف هنا. يُحفظ في متصفحك فقط.</p>
+    <input type="text" id="gcidInput" placeholder="1234567890-xxxx.apps.googleusercontent.com" autocomplete="off" spellcheck="false" />
+    <div class="dialog-actions">
+      <button type="button" class="btn btn-ghost" id="gcidCancel">إلغاء</button>
+      <button type="button" class="btn btn-primary" id="gcidSave">حفظ</button>
+    </div>
+    <p class="dialog-note">أنشئ المعرّف من <a href="https://console.cloud.google.com/apis/credentials" target="_blank" rel="noopener">console.cloud.google.com/apis/credentials</a></p>
+  </div>
+</div>
+
 <div class="toast" id="toast" hidden></div>
 
 <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"></script>
-<script src="app.js?v=2"></script>
+<script src="app.js?v=3"></script>
 </body>
 </html>

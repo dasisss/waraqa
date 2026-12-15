@@ -116,6 +116,34 @@ a { color: var(--accent); }
   background: var(--bg);
 }
 
+.engine-switch { display: flex; gap: 8px; flex-wrap: wrap; }
+
+.model-chip.engine {
+  font-family: inherit;
+  cursor: pointer;
+  padding: 7px 16px;
+  transition: border-color 0.15s, background 0.15s, color 0.15s;
+}
+
+.model-chip.engine:hover { border-color: var(--accent); color: var(--accent); }
+
+.model-chip.engine.active {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: var(--accent-ink);
+  font-weight: 700;
+}
+
+.warn-box {
+  background: #fff8e6;
+  border: 1px solid #f2dfa8;
+  color: #7a5b0d;
+  border-radius: 12px;
+  padding: 10px 14px;
+  font-size: 0.92rem;
+  margin-bottom: 16px;
+}
+
 .link-btn {
   border: none;
   background: none;
@@ -444,6 +472,52 @@ a { color: var(--accent); }
 }
 
 .footer p { margin: 0; color: var(--muted); font-size: 0.9rem; }
+
+.dialog-backdrop {
+  position: fixed;
+  inset: 0;
+  background: rgba(28, 25, 23, 0.45);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  z-index: 50;
+  padding: 20px;
+}
+
+.dialog {
+  background: var(--surface);
+  border-radius: var(--radius);
+  padding: 24px;
+  width: 100%;
+  max-width: 440px;
+  box-shadow: var(--shadow);
+}
+
+.dialog h3 { margin: 0 0 6px; font-size: 1.2rem; }
+.dialog-sub { color: var(--muted); font-size: 0.9rem; margin: 0 0 14px; }
+
+.dialog input {
+  width: 100%;
+  font-family: inherit;
+  padding: 10px 12px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  font-size: 0.95rem;
+  outline: none;
+  direction: ltr;
+  text-align: left;
+}
+
+.dialog input:focus { border-color: var(--accent); }
+
+.dialog-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+  margin-top: 16px;
+}
+
+.dialog-note { font-size: 0.82rem; color: var(--muted); margin: 12px 0 0; }
 
 .toast {
   position: fixed;

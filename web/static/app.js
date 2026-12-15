@@ -13,8 +13,14 @@
     outputs: {},
     current: 0,
     aborted: false,
-    demo: false
+    demo: false,
+    engine: "waraqa",
+    drive: false
   };
+
+  var GCID_KEY = "mustakshaf_gcid";
+  var gcid = localStorage.getItem(GCID_KEY) || "";
+  var gsiLoaded = false;
 
   var el = {};
   [
@@ -23,7 +29,9 @@
     "resultTitle", "resultFile", "copyBtn", "txtBtn", "docxBtn", "epubBtn", "mdBtn",
     "jsonBtn", "newBtn", "prevBtn", "nextBtn", "pagerLabel", "compareToggle",
     "resultGrid", "pagePane", "pageHolder", "pageCanvas", "pageImg", "pageEmpty",
-    "magnifier", "searchInput", "matchInfo", "textScroll", "toast"
+    "magnifier", "searchInput", "matchInfo", "textScroll", "toast",
+    "engineWaraqa", "engineDrive", "driveWarn", "driveWarnBtn", "dzHint",
+    "gcidDialog", "gcidInput", "gcidCancel", "gcidSave"
   ].forEach(function (id) { el[id] = document.getElementById(id); });
 
   function toast(message) {
@@ -175,8 +183,223 @@
     });
   }
 
+  function setEngine(engine) {
+    state.engine = engine;
+    el.engineWaraqa.classList.toggle("active", engine === "waraqa");
+    el.engineDrive.classList.toggle("active", engine === "drive");
+    el.driveWarn.hidden = engine !== "drive" || !!gcid;
+    el.dzHint.textContent = engine === "drive"
+      ? "PDF أو JPG أو PNG، حتى 50 ميغابايت و1000 صفحة. يُرفع الملف إلى Google Drive بإذنك ويُحذف منه فور الاستخراج."
+      : "PDF أو JPG أو PNG، حتى 50 ميغابايت و1000 صفحة. مخصّص للعربية ويحافظ على التشكيل.";
+  }
+
+  function openGcidDialog() {
+    el.gcidInput.value = gcid;
+    el.gcidDialog.hidden = false;
+    el.gcidInput.focus();
+  }
+
+  function closeGcidDialog() {
+    el.gcidDialog.hidden = true;
+  }
+
+  function saveGcid() {
+    gcid = el.gcidInput.value.trim();
+    if (gcid) localStorage.setItem(GCID_KEY, gcid);
+    else localStorage.removeItem(GCID_KEY);
+    el.driveWarn.hidden = state.engine !== "drive" || !!gcid;
+    closeGcidDialog();
+  }
+
+  function loadGsi(callback) {
+    if (window.google && window.google.accounts && window.google.accounts.oauth2) { callback(); return; }
+    if (gsiLoaded) { callback(); return; }
+    gsiLoaded = true;
+    var script = document.createElement("script");
+    script.src = "https://accounts.google.com/gsi/client";
+    script.onload = callback;
+    script.onerror = function () {
+      gsiLoaded = false;
+      showError("تعذّر تحميل مكوّن تسجيل الدخول من Google. تحقق من اتصالك بالإنترنت.");
+    };
+    document.head.appendChild(script);
+  }
+
+  function getDriveToken() {
+    return new Promise(function (resolve, reject) {
+      loadGsi(function () {
+        try {
+          var client = window.google.accounts.oauth2.initTokenClient({
+            client_id: gcid,
+            scope: "https://www.googleapis.com/auth/drive.file",
+            callback: function (resp) {
+              if (resp.error) {
+                reject(new Error(resp.error === "popup_closed_by_user"
+                  ? "أُلغي طلب الإذن من Google."
+                  : "تعذّر الحصول على إذن Google: " + resp.error));
+              } else {
+                resolve(resp.access_token);
+              }
+            },
+            error_callback: function (err) {
+              reject(new Error("تعذّر تسجيل الدخول إلى Google: " + (err.type || err.message || "خطأ غير معروف")));
+            }
+          });
+          client.requestAccessToken();
+        } catch (err) {
+          reject(new Error("معرّف عميل Google غير صالح. تأكد منه ثم أعد المحاولة."));
+        }
+      });
+    });
+  }
+
+  function driveApi(method, url, body, headers) {
+    return fetch(url, {
+      method: method,
+      headers: Object.assign({ Authorization: "Bearer " + state.driveToken }, headers || {}),
+      body: body || undefined
+    }).then(function (res) {
+      if (!res.ok) {
+        return res.text().then(function (raw) {
+          var data = null;
+          try { data = JSON.parse(raw); } catch (e) {}
+          var message = data && data.error && data.error.message;
+          throw new Error(message || "فشل طلب Google Drive (رمز " + res.status + ").");
+        });
+      }
+      return res;
+    });
+  }
+
+  function driveUpload(file, onProgress) {
+    return new Promise(function (resolve, reject) {
+      var xhr = new XMLHttpRequest();
+      xhr.open("POST", "https://www.googleapis.com/upload/drive/v3/files?uploadType=resumable&fields=id", true);
+      xhr.setRequestHeader("Authorization", "Bearer " + state.driveToken);
+      xhr.setRequestHeader("Content-Type", "application/json; charset=UTF-8");
+      xhr.setRequestHeader("X-Upload-Content-Type", file.type || "application/octet-stream");
+      xhr.onload = function () {
+        if (xhr.status !== 200) {
+          reject(new Error("فشل بدء الرفع إلى Google Drive (رمز " + xhr.status + ")."));
+          return;
+        }
+        var sessionUrl = xhr.getResponseHeader("Location") || xhr.getResponseHeader("location");
+        if (!sessionUrl) { reject(new Error("لم يصل رابط الرفع من Google.")); return; }
+        var put = new XMLHttpRequest();
+        put.open("PUT", sessionUrl, true);
+        put.setRequestHeader("Content-Type", file.type || "application/octet-stream");
+        put.upload.onprogress = function (e) {
+          if (e.lengthComputable && onProgress) onProgress(e.loaded / e.total);
+        };
+        put.onload = function () {
+          if (put.status === 200 || put.status === 201) {
+            try { resolve(JSON.parse(put.responseText).id); }
+            catch (e) { reject(new Error("رد غير متوقع من Google بعد الرفع.")); }
+          } else {
+            reject(new Error("فشل رفع الملف إلى Google Drive (رمز " + put.status + ")."));
+          }
+        };
+        put.onerror = function () { reject(new Error("انقطع الاتصال أثناء الرفع إلى Google.")); };
+        put.send(file);
+      };
+      xhr.onerror = function () { reject(new Error("تعذّر الاتصال بـ Google.")); };
+      xhr.send(JSON.stringify({ name: file.name, mimeType: file.type || "application/octet-stream" }));
+    });
+  }
+
+  function driveOcrCopy(fileId, title) {
+    return driveApi("POST",
+      "https://www.googleapis.com/drive/v3/files/" + fileId + "/copy?fields=id",
+      JSON.stringify({ name: title + " — مستكشف", mimeType: "application/vnd.google-apps.document" }),
+      { "Content-Type": "application/json" }
+    ).then(function (res) { return res.json(); }).then(function (data) {
+      if (!data.id) throw new Error("لم يُنشأ مستند Google Doc من الملف.");
+      return data.id;
+    });
+  }
+
+  function driveExportText(docId, attempt) {
+    attempt = attempt || 0;
+    return driveApi("GET", "https://www.googleapis.com/drive/v3/files/" + docId + "/export?mimeType=text/plain")
+      .then(function (res) { return res.text(); })
+      .catch(function (err) {
+        var retryable = /رمز 50[23]/.test(err.message);
+        if (retryable && attempt < 8) {
+          return new Promise(function (r) { setTimeout(r, 3000); }).then(function () {
+            return driveExportText(docId, attempt + 1);
+          });
+        }
+        throw err;
+      });
+  }
+
+  function driveDelete(fileId) {
+    driveApi("DELETE", "https://www.googleapis.com/drive/v3/files/" + fileId).catch(function () {});
+  }
+
+  function handleDriveFile(file) {
+    state.file = file;
+    state.kind = /\.pdf$/i.test(file.name) || file.type === "application/pdf" ? "pdf" : "image";
+    state.demo = false;
+    state.drive = true;
+    state.aborted = false;
+    state.pdfDoc = null;
+    state.pages = [];
+    state.outputs = {};
+    state.current = 0;
+    if (state.objectUrl) URL.revokeObjectURL(state.objectUrl);
+    state.objectUrl = URL.createObjectURL(file);
+
+    setWorking("جارٍ طلب الإذن من Google…", "ستظهر نافذة Google للموافقة عند أول استخدام.");
+    setProgress(0.02);
+
+    file.arrayBuffer().then(function (buffer) {
+      state.bytes = new Uint8Array(buffer);
+      return getDriveToken();
+    }).then(function (token) {
+      state.driveToken = token;
+      setWorking("جارٍ رفع الملف إلى Google Drive…", "سيُحذف الملف من Drive فور انتهاء الاستخراج.");
+      setProgress(0.05);
+      return driveUpload(file, function (ratio) { setProgress(0.05 + ratio * 0.45); });
+    }).then(function (fileId) {
+      setWorking("جارٍ استخراج النص على Google Drive…", "قد يستغرق الملف الكبير عدة دقائق.");
+      setProgress(0.55);
+      state.driveFileId = fileId;
+      return driveOcrCopy(fileId, baseName());
+    }).then(function (docId) {
+      state.driveDocId = docId;
+      return driveExportText(docId);
+    }).then(function (text) {
+      driveDelete(state.driveFileId);
+      driveDelete(state.driveDocId);
+      state.driveFileId = null;
+      state.driveDocId = null;
+      setProgress(1);
+      var parts = text.split("\f").map(function (t) { return t.trim(); }).filter(function (t) { return t.length; });
+      state.pages = parts.length > 1
+        ? parts.map(function (t, i) { return { page: i + 1, text: t }; })
+        : [{ page: 1, text: text.trim() }];
+      state.outputs = {};
+      if (!state.pages.some(function (p) { return p.text.length; })) {
+        throw new Error("لم يُعثر على نص واضح في الملف عبر Google Drive؛ قد تكون صفحاته مصوَّرة بجودة منخفضة.");
+      }
+      enterResults();
+    }).catch(function (err) {
+      if (state.driveFileId) driveDelete(state.driveFileId);
+      if (state.driveDocId) driveDelete(state.driveDocId);
+      state.driveFileId = null;
+      state.driveDocId = null;
+      if (state.aborted) return;
+      showError(err.message === "Failed to fetch"
+        ? "تعذّر الاتصال بـ Google. تحقق من اتصالك بالإنترنت ثم أعد المحاولة."
+        : (err.message || "تعذّر الاستخراج عبر Google Drive."));
+    });
+  }
+
   function handleFile(file) {
     if (!validateFile(file)) return;
+    if (state.engine === "drive") { handleDriveFile(file); return; }
+    state.drive = false;
     state.file = file;
     state.kind = /\.pdf$/i.test(file.name) || file.type === "application/pdf" ? "pdf" : "image";
     state.demo = false;
@@ -242,7 +465,7 @@
     el.resultTitle.textContent = state.demo ? "حلقة الفجر — نص مستخرج" : baseName() + " — نص مستخرج";
     el.resultFile.textContent = state.demo
       ? "مثال توضيحي · " + state.pages.length + " صفحات"
-      : (state.file.name + " · " + state.pages.length + " صفحة");
+      : (state.file.name + " · " + state.pages.length + " صفحة" + (state.drive ? " · عبر Google Drive" : " · محرك ورقة"));
     el.compareToggle.checked = false;
     updateGridLayout();
     renderPage();
@@ -423,10 +646,22 @@
     state.outputs = {};
     state.file = null;
     state.pdfDoc = null;
+    state.drive = false;
     el.searchInput.value = "";
     showView("home");
     resetHome();
   }
+
+  el.engineWaraqa.addEventListener("click", function () { setEngine("waraqa"); });
+  el.engineDrive.addEventListener("click", function () {
+    setEngine("drive");
+    if (!gcid) openGcidDialog();
+  });
+  el.driveWarnBtn.addEventListener("click", openGcidDialog);
+  el.gcidCancel.addEventListener("click", closeGcidDialog);
+  el.gcidSave.addEventListener("click", saveGcid);
+  el.gcidInput.addEventListener("keydown", function (e) { if (e.key === "Enter") saveGcid(); });
+  el.gcidDialog.addEventListener("click", function (e) { if (e.target === el.gcidDialog) closeGcidDialog(); });
 
   el.dropzone.addEventListener("click", function (e) {
     if (e.target.closest("button")) return;
