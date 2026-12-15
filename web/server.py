@@ -144,8 +144,10 @@ def build_response(job_id: str, filename: str, result) -> JSONResponse:
             outputs[key] = f"/api/files/{job_id}/{name}"
 
     input_path = JOBS_DIR / job_id / ("input" + Path(filename).suffix.lower())
-    if input_path.exists():
+    try:
         input_path.unlink()
+    except OSError:
+        pass
 
     return JSONResponse(
         {
