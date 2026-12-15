@@ -12,6 +12,7 @@ import shutil
 import tempfile
 import threading
 import time
+import traceback
 import uuid
 from pathlib import Path
 
@@ -65,6 +66,12 @@ def on_startup() -> None:
     purge_expired_jobs()
     if os.environ.get("MUSTAKSHAF_WARMUP", "1") == "1":
         threading.Thread(target=warmup, daemon=True).start()
+
+
+@app.exception_handler(Exception)
+async def unhandled_error(request, exc: Exception) -> JSONResponse:
+    traceback.print_exc()
+    return JSONResponse(status_code=500, content={"detail": "حدث خطأ غير متوقع في الخادم أثناء معالجة الملف."})
 
 
 @app.post("/api/extract")

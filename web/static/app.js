@@ -128,11 +128,17 @@
     var form = new FormData();
     form.append("file", file);
     return fetch("/api/extract", { method: "POST", body: form }).then(function (res) {
-      return res.json().then(function (data) {
+      return res.text().then(function (raw) {
+        var data = null;
+        try { data = JSON.parse(raw); } catch (e) { data = null; }
         if (!res.ok) {
-          var message = (data && data.detail) || "تعذّر استخراج النص.";
-          throw new Error(typeof message === "string" ? message : JSON.stringify(message));
+          var detail = data && data.detail;
+          var message = typeof detail === "string" && detail
+            ? detail
+            : "حدث خطأ غير متوقع في الخادم أثناء معالجة الملف (رمز " + res.status + ").";
+          throw new Error(message);
         }
+        if (!data) throw new Error("رد غير صالح من الخادم.");
         return data;
       });
     });
