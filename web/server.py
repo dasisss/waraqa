@@ -35,6 +35,7 @@ OUTPUT_FILES = {
     "searchable_pdf": "searchable.pdf",
 }
 
+
 @asynccontextmanager
 async def lifespan(_app):
     purge_expired_jobs()
@@ -46,10 +47,18 @@ async def lifespan(_app):
 app = FastAPI(title="المستكشف", docs_url=None, redoc_url=None, lifespan=lifespan)
 JOBS_DIR = Path(tempfile.gettempdir()) / "mustakshaf_jobs"
 JOBS_DIR.mkdir(parents=True, exist_ok=True)
+JOBS: dict[str, dict] = {}
+JOBS_LOCK = threading.Lock()
 
 
 def purge_expired_jobs() -> None:
     now = time.time()
+    with JOBS_LOCK:
+        expired = [job_id for job_id, job in JOBS.items() if now - job["created"] > JOB_TTL_SECONDS]
+        for job_id in expired:
+            JOBS.pop(job_id, None)
+    for job_id in expired:
+        shutil.rmtree(JOBS_DIR / job_id, ignore_errors=True)
     for job in JOBS_DIR.iterdir():
         try:
             if now - job.stat().st_mtime > JOB_TTL_SECONDS:
@@ -76,6 +85,48 @@ async def unhandled_error(request, exc: Exception) -> JSONResponse:
     return JSONResponse(status_code=500, content={"detail": "حدث خطأ غير متوقع في الخادم أثناء معالجة الملف."})
 
 
+def run_job(job_id: str, input_path: Path, out_dir: Path, suffix: str) -> None:
+    job = JOBS[job_id]
+    job["status"] = "running"
+
+    def progress(done: int, _page) -> None:
+        job["done"] = done
+
+    try:
+        from waraqa.book import convert
+
+        workers = max(1, int(os.environ.get("WARAQA_WORKERS", "4")))
+        result = convert(
+            input_path,
+            out_dir,
+            title=input_path.stem,
+            workers=workers,
+            page_breaks=True,
+            progress=progress,
+        )
+        pages = [
+            {"page": page.page_number or index + 1, "text": page.text}
+            for index, page in enumerate(result.pages)
+        ]
+        outputs = {}
+        for key, name in OUTPUT_FILES.items():
+            path = out_dir / name
+            if path.exists() and path.stat().st_size > 0:
+                outputs[key] = f"/api/files/{job_id}/{name}"
+        job["pages"] = pages
+        job["outputs"] = outputs
+        job["status"] = "done"
+    except Exception:
+        traceback.print_exc()
+        job["status"] = "error"
+        job["error"] = "حدث خطأ غير متوقع أثناء استخراج النص. تأكد أن الملف سليم ثم أعد المحاولة."
+    finally:
+        try:
+            input_path.unlink()
+        except OSError:
+            pass
+
+
 @app.post("/api/extract")
 async def extract(file: UploadFile = File(...)) -> JSONResponse:
     suffix = Path(file.filename or "").suffix.lower()
@@ -95,68 +146,62 @@ async def extract(file: UploadFile = File(...)) -> JSONResponse:
             while chunk := await file.read(1024 * 1024):
                 size += len(chunk)
                 if size > limit:
+                    shutil.rmtree(job_dir, ignore_errors=True)
                     raise HTTPException(400, f"الملف أكبر من الحد المسموح ({MAX_MB} ميغابايت).")
                 out.write(chunk)
         if size == 0:
+            shutil.rmtree(job_dir, ignore_errors=True)
             raise HTTPException(400, "الملف فارغ.")
-
-        try:
-            result = run_conversion(target, job_dir / "out")
-        except HTTPException:
-            raise
-        except Exception:
-            raise HTTPException(500, "تعذّر معالجة الملف. تأكد أنه ملف PDF أو صورة سليمة ثم أعد المحاولة.")
-        return build_response(job_id, file.filename or "ملف", result)
     finally:
         await file.close()
 
-
-def run_conversion(input_path: Path, out_dir: Path):
-    import pypdfium2 as pdfium
-
-    from waraqa.book import convert
-
-    workers = max(1, int(os.environ.get("WARAQA_WORKERS", "4")))
-    kwargs: dict = {"title": input_path.stem, "workers": workers, "page_breaks": True}
-
-    if input_path.suffix.lower() == ".pdf":
+    total = 1
+    if suffix == ".pdf":
         try:
-            count = len(pdfium.PdfDocument(str(input_path)))
+            import pypdfium2 as pdfium
+
+            count = len(pdfium.PdfDocument(str(target)))
             if count > MAX_PDF_PAGES:
+                shutil.rmtree(job_dir, ignore_errors=True)
                 raise HTTPException(400, f"الملف يحتوي {count} صفحة، والحد {MAX_PDF_PAGES} صفحة.")
+            total = count
         except HTTPException:
             raise
         except Exception:
             pass
 
-    return convert(input_path, out_dir, **kwargs)
-
-
-def build_response(job_id: str, filename: str, result) -> JSONResponse:
-    pages = []
-    for index, page in enumerate(result.pages):
-        pages.append({"page": page.page_number or index + 1, "text": page.text})
-
-    outputs = {}
-    for key, name in OUTPUT_FILES.items():
-        path = JOBS_DIR / job_id / "out" / name
-        if path.exists() and path.stat().st_size > 0:
-            outputs[key] = f"/api/files/{job_id}/{name}"
-
-    input_path = JOBS_DIR / job_id / ("input" + Path(filename).suffix.lower())
-    try:
-        input_path.unlink()
-    except OSError:
-        pass
-
-    return JSONResponse(
-        {
-            "id": job_id,
-            "file": filename,
-            "pages": pages,
-            "outputs": outputs,
+    with JOBS_LOCK:
+        JOBS[job_id] = {
+            "status": "queued",
+            "total": total,
+            "done": 0,
+            "pages": None,
+            "outputs": None,
+            "error": None,
+            "created": time.time(),
         }
-    )
+
+    threading.Thread(target=run_job, args=(job_id, target, job_dir / "out", suffix), daemon=True).start()
+    return JSONResponse({"id": job_id, "status": "queued"})
+
+
+@app.get("/api/jobs/{job_id}")
+def job_status(job_id: str) -> JSONResponse:
+    if not re.fullmatch(r"[0-9a-f]{32}", job_id) or job_id not in JOBS:
+        raise HTTPException(404, "المهمة غير موجودة.")
+    job = JOBS[job_id]
+    payload = {
+        "id": job_id,
+        "status": job["status"],
+        "done": job["done"],
+        "total": job["total"],
+    }
+    if job["status"] == "error":
+        payload["error"] = job["error"]
+    if job["status"] == "done":
+        payload["pages"] = job["pages"]
+        payload["outputs"] = job["outputs"]
+    return JSONResponse(payload)
 
 
 @app.get("/api/files/{job_id}/{name}")

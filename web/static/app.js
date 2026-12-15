@@ -144,6 +144,37 @@
     });
   }
 
+  function pollJob(jobId) {
+    return new Promise(function (resolve, reject) {
+      var failures = 0;
+      function tick() {
+        if (state.aborted) { reject(new Error("cancelled")); return; }
+        fetch("/api/jobs/" + jobId).then(function (res) {
+          if (!res.ok) throw new Error("انتهت صلاحية المهمة.");
+          return res.json();
+        }).then(function (job) {
+          if (job.status === "done") { resolve(job); return; }
+          if (job.status === "error") { reject(new Error(job.error || "خطأ غير معروف.")); return; }
+          if (job.total) {
+            setProgress(Math.min(job.done / job.total, 0.99));
+            setWorking("جارٍ استخراج النص…", "الصفحة " + Math.min(job.done + 1, job.total) + " من " + job.total + " — أبقِ هذه الصفحة مفتوحة.");
+          } else {
+            setProgress(0.5);
+            setWorking("جارٍ استخراج النص…", "أبقِ هذه الصفحة مفتوحة حتى ينتهي الاستخراج.");
+          }
+          failures = 0;
+          setTimeout(tick, 1500);
+        }).catch(function (err) {
+          if (state.aborted) { reject(new Error("cancelled")); return; }
+          failures++;
+          if (failures > 10) { reject(new Error("فقدنا الاتصال بالخادم. تأكد أنه يعمل ثم أعد المحاولة.")); return; }
+          setTimeout(tick, 2000);
+        });
+      }
+      tick();
+    });
+  }
+
   function handleFile(file) {
     if (!validateFile(file)) return;
     state.file = file;
@@ -157,21 +188,25 @@
     if (state.objectUrl) URL.revokeObjectURL(state.objectUrl);
     state.objectUrl = URL.createObjectURL(file);
 
-    setWorking("جارٍ استخراج النص…", "أبقِ هذه الصفحة مفتوحة حتى ينتهي الاستخراج، فإغلاقها يلغيه.");
-    setProgress(0.15);
+    setWorking("جارٍ رفع الملف…", "أبقِ هذه الصفحة مفتوحة حتى ينتهي الاستخراج.");
+    setProgress(0.05);
 
     file.arrayBuffer().then(function (buffer) {
       state.bytes = new Uint8Array(buffer);
       return extract(file);
     }).then(function (data) {
       if (state.aborted) return;
+      if (!data.id) throw new Error("رد غير متوقع من الخادم.");
+      return pollJob(data.id);
+    }).then(function (job) {
+      if (state.aborted || !job) return;
       setProgress(1);
-      state.pages = data.pages || [];
-      state.outputs = data.outputs || {};
+      state.pages = job.pages || [];
+      state.outputs = job.outputs || {};
       if (!state.pages.length) throw new Error("لم يُعثر على نص في الملف");
       enterResults();
     }).catch(function (err) {
-      if (state.aborted) return;
+      if (state.aborted || err.message === "cancelled") return;
       showError(err.message === "Failed to fetch"
         ? "تعذّر الاتصال بالخادم. تأكد من أن الخادم يعمل ثم أعد المحاولة."
         : (err.message || "تعذّر استخراج النص."));
