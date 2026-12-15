@@ -1,0 +1,183 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>المستكشف — استخراج النص من الصور وملفات PDF</title>
+<meta name="description" content="حوّل ملفات PDF وصور JPG وPNG إلى نص قابل للتحرير، ونزّله بصيغ TXT وDOCX وJSON." />
+<link rel="preconnect" href="https://fonts.googleapis.com" />
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+<link href="https://fonts.googleapis.com/css2?family=Tajawal:wght@400;500;700;800&display=swap" rel="stylesheet" />
+<link rel="stylesheet" href="styles.css?v=2" />
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'%3E%3Ctext y='.9em' font-size='90'%3E%F0%9F%94%8D%3C/text%3E%3C/svg%3E" />
+</head>
+<body>
+
+<header class="topbar">
+  <div class="container topbar-inner">
+    <a class="brand" href="#">المستكشف</a>
+    <span class="engine-chip">ورقة · OCR عربي محلي دون إنترنت</span>
+  </div>
+</header>
+
+<main class="container">
+
+  <section id="homeView">
+    <div class="hero">
+      <span class="badge">مجانًا دون حساب</span>
+      <h1>من الصورة إلى النص</h1>
+      <p class="sub">استخرج نصًّا عربيًّا من الصور وملفات PDF، مع الحفاظ على التشكيل.</p>
+    </div>
+
+    <div class="card tool-card">
+      <div class="model-row">
+        <span class="model-label">المحرك</span>
+        <div class="engine-switch">
+          <button type="button" class="model-chip engine active" id="engineWaraqa">ورقة — على الخادم · حتى 1000 صفحة</button>
+          <button type="button" class="model-chip engine" id="engineDrive">Google Drive — حتى 1000 صفحة</button>
+        </div>
+      </div>
+
+      <div id="driveWarn" class="warn-box" hidden>
+        لتشغيل محرك Google Drive أضف «معرّف عميل OAuth» من Google Cloud Console — يُحفظ في متصفحك فقط، والملف يُرفع إلى Drive بإذنك ويُحذف منه فور انتهاء الاستخراج.
+        <button type="button" class="link-btn" id="driveWarnBtn">أضف المعرّف</button>
+      </div>
+
+      <div id="dropzone" class="dropzone" tabindex="0" role="button" aria-label="اختر ملف PDF أو صورة">
+        <div class="dz-icon">
+          <svg width="34" height="34" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><path d="M12 18v-6"/><path d="m9 15 3 3 3-3"/></svg>
+        </div>
+        <p class="dz-title">اختر ملف PDF أو صورة</p>
+        <p class="dz-hint" id="dzHint">PDF أو JPG أو PNG، حتى 50 ميغابايت و1000 صفحة. مخصّص للعربية ويحافظ على التشكيل.</p>
+        <button type="button" class="btn btn-primary" id="pickBtn">استعراض الملفات</button>
+        <button type="button" class="btn btn-ghost" id="demoBtn">جرّب المثال</button>
+        <input type="file" id="fileInput" accept=".pdf,.jpg,.jpeg,.png" hidden />
+      </div>
+
+      <div id="working" class="working" hidden>
+        <div class="spinner" aria-hidden="true"></div>
+        <p class="work-title" id="workTitle">جارٍ استخراج النص…</p>
+        <p class="work-sub" id="workSub">أبقِ هذه الصفحة مفتوحة حتى ينتهي الاستخراج.</p>
+        <div class="progress"><div class="progress-bar" id="progressBar"></div></div>
+        <button type="button" class="btn btn-ghost" id="cancelBtn">إلغاء</button>
+      </div>
+
+      <div id="errorBox" class="error-box" hidden>
+        <p id="errorMsg"></p>
+        <button type="button" class="btn btn-ghost" id="retryBtn">العودة إلى ملفك</button>
+      </div>
+    </div>
+
+    <section class="faq">
+      <h2>كيف أستخدم الأداة؟</h2>
+
+      <details open>
+        <summary>كيف أستخرج النص؟</summary>
+        <div class="faq-body">
+          <p>اختر ملف PDF أو صورة وسيتولّى محرك «ورقة» استخراج النص محليًا على الخادم دون أي خدمة سحابية، مع الحفاظ على التشكيل ورموز القرآن. أول تشغيل بعد تثبيت الخادم يُنزّل نماذج المحرك تلقائيًا.</p>
+        </div>
+      </details>
+      <details>
+        <summary>كيف أجرّب المثال؟</summary>
+        <div class="faq-body">
+          <p>اضغط «جرّب المثال» لتستعرض واجهة النتائج بنص جاهز: تنقّل بين الصفحات، اختر كلمة لتكبيرها، وافتح المقارنة للبحث في النص.</p>
+        </div>
+      </details>
+      <details>
+        <summary>ما الفرق بين محركَي «ورقة» و«Google Drive»؟</summary>
+        <div class="faq-body">
+          <p>«ورقة» يستخرج النص محليًا على الخادم بمحرك Waraqa مخصّص للعربية ويحافظ على التشكيل. «Google Drive» يرفع الملف إلى Drive بحسابك ويستخرج النص عبر Google ثم يحذف الملف من Drive فور انتهاء المهمة — ويعمل حتى لو كانت الواجهة مستضافة دون خادم.</p>
+        </div>
+      </details>
+      <details>
+        <summary>كيف أحفظ النتيجة؟</summary>
+        <div class="faq-body">
+          <p>انسخ النص أو نزّله بصيغة TXT أو DOCX أو EPUB أو Markdown أو JSON من أعلى النتيجة، ويمكنك أيضًا تنزيل نسخة PDF قابلة للبحث.</p>
+        </div>
+      </details>
+      <details>
+        <summary>ماذا يحدث لملفاتي؟</summary>
+        <div class="faq-body">
+          <p>الاستخراج يعمل محليًا على الخادم دون أي خدمة خارجية. نحذف ملفك فور انتهاء المهمة، وتُحذف النتائج تلقائيًا بعد 30 دقيقة.</p>
+        </div>
+      </details>
+    </section>
+  </section>
+
+  <section id="resultView" hidden>
+    <div class="result-head">
+      <div>
+        <h2 class="result-title" id="resultTitle">نص مستخرج</h2>
+        <p class="result-file" id="resultFile"></p>
+      </div>
+      <div class="result-actions">
+        <button type="button" class="btn btn-ghost" id="copyBtn">نسخ النص</button>
+        <button type="button" class="btn btn-ghost" id="txtBtn">TXT</button>
+        <button type="button" class="btn btn-ghost" id="docxBtn">DOCX</button>
+        <button type="button" class="btn btn-ghost" id="epubBtn">EPUB</button>
+        <button type="button" class="btn btn-ghost" id="mdBtn">MD</button>
+        <button type="button" class="btn btn-ghost" id="jsonBtn">JSON</button>
+        <button type="button" class="btn btn-primary" id="newBtn">ملف جديد</button>
+      </div>
+    </div>
+
+    <div class="pager">
+      <button type="button" class="pager-btn" id="prevBtn" aria-label="الصفحة السابقة">‹ السابقة</button>
+      <span class="pager-label" id="pagerLabel">1 / 1</span>
+      <button type="button" class="pager-btn" id="nextBtn" aria-label="الصفحة التالية">التالية ›</button>
+      <label class="compare-toggle">
+        <input type="checkbox" id="compareToggle" />
+        مقارنة الصفحة بالنص
+      </label>
+    </div>
+
+    <div class="result-grid" id="resultGrid">
+      <div class="page-pane" id="pagePane">
+        <p class="pane-hint">صفحة الملف</p>
+        <div class="page-holder" id="pageHolder">
+          <canvas id="pageCanvas" hidden></canvas>
+          <img id="pageImg" hidden alt="صفحة الملف" />
+          <div class="page-empty" id="pageEmpty">لا تتوفر معاينة للصفحة في هذا العرض</div>
+        </div>
+        <p class="pane-foot">اختر كلمة في النص لتكبيرها هنا</p>
+        <div class="magnifier" id="magnifier" hidden></div>
+      </div>
+
+      <div class="text-pane">
+        <div class="search-row">
+          <input type="search" id="searchInput" placeholder="ابحث في النص…" />
+          <span class="match-info" id="matchInfo"></span>
+        </div>
+        <div class="text-scroll" id="textScroll" tabindex="0"></div>
+      </div>
+    </div>
+  </section>
+
+</main>
+
+<footer class="footer">
+  <div class="container footer-inner">
+    <span class="brand small">المستكشف</span>
+    <p>استخراج النص من الصور وملفات PDF — يعمل في متصفحك مباشرة.</p>
+  </div>
+</footer>
+
+<div class="dialog-backdrop" id="gcidDialog" hidden>
+  <div class="dialog" role="dialog" aria-modal="true" aria-labelledby="gcidTitle">
+    <h3 id="gcidTitle">معرّف عميل Google</h3>
+    <p class="dialog-sub">من Google Cloud Console أنشئ «معرّف عميل OAuth» من نوع Web application، وأضف عنوان هذا الموقع ضمن Authorized JavaScript origins، ثم الصق المعرّف هنا. يُحفظ في متصفحك فقط.</p>
+    <input type="text" id="gcidInput" placeholder="1234567890-xxxx.apps.googleusercontent.com" autocomplete="off" spellcheck="false" />
+    <div class="dialog-actions">
+      <button type="button" class="btn btn-ghost" id="gcidCancel">إلغاء</button>
+      <button type="button" class="btn btn-primary" id="gcidSave">حفظ</button>
+    </div>
+    <p class="dialog-note">أنشئ المعرّف من <a href="https://console.cloud.google.com/apis/credentials" target="_blank" rel="noopener">console.cloud.google.com/apis/credentials</a></p>
+  </div>
+</div>
+
+<div class="toast" id="toast" hidden></div>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"></script>
+<script src="app.js?v=3"></script>
+</body>
+</html>
