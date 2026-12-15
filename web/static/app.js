@@ -196,14 +196,22 @@
       return extract(file);
     }).then(function (data) {
       if (state.aborted) return;
-      if (!data.id) throw new Error("رد غير متوقع من الخادم.");
-      return pollJob(data.id);
-    }).then(function (job) {
-      if (state.aborted || !job) return;
-      setProgress(1);
-      state.pages = job.pages || [];
-      state.outputs = job.outputs || {};
-      if (!state.pages.length) throw new Error("لم يُعثر على نص في الملف");
+      if (data.pages) {
+        setProgress(1);
+        state.pages = data.pages;
+        state.outputs = data.outputs || {};
+      } else if (data.id) {
+        return pollJob(data.id).then(function (job) {
+          setProgress(1);
+          state.pages = job.pages || [];
+          state.outputs = job.outputs || {};
+        });
+      } else {
+        throw new Error("رد غير متوقع من الخادم.");
+      }
+      if (!state.pages.length) throw new Error("لم تُعالَج أي صفحة من الملف؛ تأكد أنه ملف PDF أو صورة سليم ثم أعد المحاولة.");
+      var hasText = state.pages.some(function (p) { return (p.text || "").trim().length; });
+      if (!hasText) throw new Error("لم يُعثر على نص واضح في الملف؛ قد تكون صفحاته مصوَّرة بجودة منخفضة أو مكتوبة بخط يد.");
       enterResults();
     }).catch(function (err) {
       if (state.aborted || err.message === "cancelled") return;
